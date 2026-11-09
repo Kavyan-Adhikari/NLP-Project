@@ -1,0 +1,13 @@
+1. Write clip function. COMPLETE
+Should take inputs of file path, start time, end time. Produces a new WAV file of the clipped given file at given tiems. Returns file path.
+
+2. Write WER fucntion. COMPLETE
+Take two strings and compute the WER (Word Error Rate) between them. Returns WER for given text and also substitutions, deletions, and insertions 
+for this instance so global WER can be calcualted in the future.
+
+3. Write function to combine WAV files. COMPLETE
+Models will be evaulated on how well they can extract lyrics from songs with varying amount of background noise. Vocals, and a varying number of instrumentals
+are seperated into seperate WAV files and should be combined and allow for different sound levels (0% - 100%) for each the vocals and instrumentals. Constructed WAV file 
+should be placed into a folder - /songs. Return the file path.
+
+
