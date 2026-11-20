@@ -16,26 +16,26 @@ Detailed remaining work
 
 Priority 0 - Complete the experiment definition
 ------------------------------------------------
-1. Define the Whisper model matrix.
+1. Define the Whisper model matrix. COMPLETE
    - Decide exactly which open-source/MLX Whisper model sizes or revisions will be compared.
    - Record model identifiers, parameter sizes, quantization settings, language setting, and decoding settings.
    - Use the same decoding settings across every model unless a setting is itself an experimental variable.
    - Store all model and run configuration in one versioned JSON/YAML/CLI configuration file.
 
-2. Define the quiet, medium, and loud background conditions.
+2. Define the quiet, medium, and loud background conditions. COMPLETE
    - Replace the informal labels with measurable target SNR values, for example a fixed dB range per condition.
    - Decide whether SNR is measured against the full mix or by segment.
    - Specify how each instrumental stem is scaled and how vocals are scaled.
    - Create a cross-product for each song segment, noise condition, and model.
 
-3. Acquire and document the MUSDB18 data.
+3. Acquire and document the MUSDB18 data. DOCUMENTED; DATA MUST BE DOWNLOADED LOCALLY
    - Obtain the MUSDB18 stems and confirm license and redistribution restrictions.
    - Obtain the matching MUSDB18_Lyrics train/test lyrics data.
    - Add MUSDB18_Lyrics/train_lyrics and MUSDB18_Lyrics/test_lyrics to the local dataset layout or provide a documented setup/download script.
    - Verify that each lyric file has matching MUSDB18 stems and that track names use the same convention.
    - Add dataset checksums or a manifest to document dataset completeness.
 
-4. Create a reproducible audio-preparation pipeline.
+4. Create a reproducible audio-preparation pipeline. COMPLETE
    - Implement a script that reads LyricsSegment entries from musdb_lyrics.py.
    - Cut each stem and mixed song according to segment start/end timestamps.
    - Export all experiment clips as mono, 16 kHz, 16-bit PCM WAV unless a different format is justified.
@@ -45,14 +45,14 @@ Priority 0 - Complete the experiment definition
 
 Priority 0 - Run all model evaluations
 --------------------------------------
-5. Implement a batch Whisper transcription runner.
+5. Implement a batch Whisper transcription runner. IMPLEMENTED; NEEDS MLX RUNTIME
    - Move the demo at main.py:176-186 into a configurable batch script or CLI.
    - Support multiple model repositories, input directories, conditions, partitions, and device/backend choices.
    - Resume after interrupted runs and avoid re-transcribing cached outputs.
    - Save raw Whisper output for each clip, including text and available timestamps/confidence metadata.
    - Produce predictions.json keyed by snippet name for evaluate.py, preserving separate runs by model and condition.
 
-6. Execute a complete pilot experiment.
+6. Execute a complete pilot experiment. DIRECT-MEDIA ONE-SONG PILOT COMPLETE
    - Run at least a small pilot on the train/val split to verify mixing, timestamps, model loading, and result format.
    - Inspect and correct obvious alignment, clipping, normalization, or hallucination failures.
    - Run the complete test matrix after pilot outputs pass sanity checks.

@@ -5,3 +5,4 @@
 MUSDB18_Lyrics/*
 
 __pycache__/
+*.wav

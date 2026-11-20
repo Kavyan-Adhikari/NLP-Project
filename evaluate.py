@@ -14,6 +14,7 @@ import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass
+from pathlib import Path
 
 from main import word_error_rate
 from musdb_lyrics import VOCALS_TYPES, LyricsSegment, load_segments
@@ -86,9 +87,76 @@ def evaluate(
     return dict(totals)
 
 
+def evaluate_manifest(
+    manifest_path: str | Path,
+    predictions: dict[str, str],
+) -> tuple[
+    dict[str, ErrorCounts],
+    dict[str, int],
+    set[str],
+    set[str],
+    dict[str, int],
+]:
+    """Evaluate direct-media predictions that have no MUSDB LyricsSegment entries."""
+    manifest_path = Path(manifest_path)
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"Preparation manifest not found: {manifest_path}")
+
+    totals = defaultdict(ErrorCounts)
+    segment_counts = defaultdict(int)
+    names: set[str] = set()
+    hallucinations = {
+        "d_segments": 0,
+        "d_segments_with_hallucinations": 0,
+        "d_hallucinated_words": 0,
+    }
+    with manifest_path.open(encoding="utf-8") as manifest:
+        for line_number, line in enumerate(manifest, start=1):
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as error:
+                raise ValueError(
+                    f"{manifest_path}, line {line_number}: invalid JSON"
+                ) from error
+            name = record.get("snippet_name")
+            reference = record.get("reference_text")
+            if not isinstance(name, str) or not isinstance(reference, str):
+                raise ValueError(
+                    f"{manifest_path}, line {line_number}: "
+                    "snippet_name and reference_text must be strings"
+                )
+            if name in names:
+                raise ValueError(f"Duplicate snippet name in manifest: {name}")
+            names.add(name)
+            vocals_type = record.get("vocals_type")
+            hypothesis = predictions.get(name, "")
+            if vocals_type == "d":
+                hallucinations["d_segments"] += 1
+                segment_counts["all"] += 1
+                segment_counts["d"] += 1
+                hallucinated_words = normalize(hypothesis)
+                if hallucinated_words:
+                    hallucinations["d_segments_with_hallucinations"] += 1
+                    hallucinations["d_hallucinated_words"] += len(hallucinated_words)
+                continue
+
+            counts = word_errors(reference, hypothesis)
+            totals["all"] += counts
+            segment_counts["all"] += 1
+            if isinstance(vocals_type, str):
+                totals[vocals_type] += counts
+                segment_counts[vocals_type] += 1
+
+    missing = names - predictions.keys()
+    unknown = predictions.keys() - names
+    return dict(totals), dict(segment_counts), missing, unknown, hallucinations
+
+
 def print_report(totals: dict[str, ErrorCounts], segment_counts: dict[str, int]) -> None:
     print(f"{'type':5} {'segments':>8} {'words':>6} {'WER':>7} {'sub':>6} {'del':>6} {'ins':>6}")
-    for key in ("all", *VOCALS_TYPES):
+    keys = ("all", *[key for key in VOCALS_TYPES if key in totals],
+            *[key for key in sorted(totals) if key not in {"all", *VOCALS_TYPES}])
+    for key in keys:
         if key not in totals:
             continue
         c = totals[key]
@@ -104,10 +172,41 @@ def main() -> None:
     parser.add_argument("--partition", nargs="+", default=["test"], choices=["train", "val", "test"])
     parser.add_argument("--types", nargs="+", default=["a", "b", "c"], choices=VOCALS_TYPES)
     parser.add_argument("--include-rejected", action="store_true")
+    parser.add_argument(
+        "--manifest",
+        help="Prepared segment manifest for direct-media pilot evaluation",
+    )
     args = parser.parse_args()
 
     with open(args.predictions, encoding="utf-8") as f:
         predictions = json.load(f)
+
+    if not isinstance(predictions, dict):
+        raise ValueError("Predictions JSON must contain an object keyed by snippet name")
+    for name, text in predictions.items():
+        if not isinstance(name, str) or not isinstance(text, str):
+            raise ValueError("Prediction keys and values must be strings")
+
+    if args.manifest:
+        totals, segment_counts, missing, unknown, hallucinations = evaluate_manifest(
+            args.manifest, predictions
+        )
+        if missing:
+            print(
+                f"Warning: {len(missing)} of {segment_counts['all']} "
+                "manifest segments have no prediction"
+            )
+        if unknown:
+            print(f"Warning: {len(unknown)} predictions don't match manifest segments (ignored)")
+        print_report(totals, segment_counts)
+        if hallucinations["d_segments"]:
+            print(
+                "d (no singing): "
+                f"{hallucinations['d_segments_with_hallucinations']} hallucinated clips / "
+                f"{hallucinations['d_segments']} clips; "
+                f"{hallucinations['d_hallucinated_words']} hallucinated words"
+            )
+        return
 
     segments = load_segments(
         partitions=tuple(args.partition),

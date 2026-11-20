@@ -1,0 +1,29 @@
+{
+  "experiment_id": "musdb18-lyrics-whisper-v1",
+  "model_id": "whisper-tiny",
+  "repository": "mlx-community/whisper-tiny",
+  "condition": "original",
+  "partition": "pilot",
+  "requested_segments": 36,
+  "new_segments_transcribed": 0,
+  "decoding": {
+    "language": "en",
+    "task": "transcribe",
+    "temperature": 0.0,
+    "best_of": 1,
+    "beam_size": 1,
+    "condition_on_previous_text": false,
+    "word_timestamps": true
+  },
+  "mlx_decoding_applied": {
+    "temperature": 0.0,
+    "beam_size": null,
+    "best_of": null,
+    "greedy": true,
+    "task": null
+  },
+  "python": "3.14.7",
+  "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "mlx_whisper_version": null,
+  "created_at_utc": "2026-11-20T17:49:13.284211+00:00"
+}
