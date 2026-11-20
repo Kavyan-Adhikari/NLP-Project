@@ -11,3 +11,133 @@ are seperated into seperate WAV files and should be combined and allow for diffe
 should be placed into a folder - /songs. Return the file path.
 
 
+Detailed remaining work
+=======================
+
+Priority 0 - Complete the experiment definition
+------------------------------------------------
+1. Define the Whisper model matrix.
+   - Decide exactly which open-source/MLX Whisper model sizes or revisions will be compared.
+   - Record model identifiers, parameter sizes, quantization settings, language setting, and decoding settings.
+   - Use the same decoding settings across every model unless a setting is itself an experimental variable.
+   - Store all model and run configuration in one versioned JSON/YAML/CLI configuration file.
+
+2. Define the quiet, medium, and loud background conditions.
+   - Replace the informal labels with measurable target SNR values, for example a fixed dB range per condition.
+   - Decide whether SNR is measured against the full mix or by segment.
+   - Specify how each instrumental stem is scaled and how vocals are scaled.
+   - Create a cross-product for each song segment, noise condition, and model.
+
+3. Acquire and document the MUSDB18 data.
+   - Obtain the MUSDB18 stems and confirm license and redistribution restrictions.
+   - Obtain the matching MUSDB18_Lyrics train/test lyrics data.
+   - Add MUSDB18_Lyrics/train_lyrics and MUSDB18_Lyrics/test_lyrics to the local dataset layout or provide a documented setup/download script.
+   - Verify that each lyric file has matching MUSDB18 stems and that track names use the same convention.
+   - Add dataset checksums or a manifest to document dataset completeness.
+
+4. Create a reproducible audio-preparation pipeline.
+   - Implement a script that reads LyricsSegment entries from musdb_lyrics.py.
+   - Cut each stem and mixed song according to segment start/end timestamps.
+   - Export all experiment clips as mono, 16 kHz, 16-bit PCM WAV unless a different format is justified.
+   - Add a clean/baseline condition as well as quiet, medium, and loud mixes.
+   - Name output files consistently with LyricsSegment.snippet_name and include condition/model in result metadata.
+   - Skip or explicitly mark rejected and d/no-singing segments according to a written inclusion policy.
+
+Priority 0 - Run all model evaluations
+--------------------------------------
+5. Implement a batch Whisper transcription runner.
+   - Move the demo at main.py:176-186 into a configurable batch script or CLI.
+   - Support multiple model repositories, input directories, conditions, partitions, and device/backend choices.
+   - Resume after interrupted runs and avoid re-transcribing cached outputs.
+   - Save raw Whisper output for each clip, including text and available timestamps/confidence metadata.
+   - Produce predictions.json keyed by snippet name for evaluate.py, preserving separate runs by model and condition.
+
+6. Execute a complete pilot experiment.
+   - Run at least a small pilot on the train/val split to verify mixing, timestamps, model loading, and result format.
+   - Inspect and correct obvious alignment, clipping, normalization, or hallucination failures.
+   - Run the complete test matrix after pilot outputs pass sanity checks.
+
+7. Record reproducibility and run metadata.
+   - Log software versions, OS, CPU/GPU/device, model revision, random seeds, decoding settings, and runtime.
+   - Record per-segment and per-condition SNR or level values.
+   - Keep raw predictions separate from derived aggregate reports.
+
+Priority 0 - Produce defensible comparisons
+-------------------------------------------
+8. Extend the evaluation output.
+   - Report corpus-level WER overall and separately by quiet, medium, loud, vocals type, partition, and artist/track.
+   - Report substitution, deletion, and insertion counts and rates.
+   - Report character error rate and per-segment WER as useful robustness measures.
+   - Include confidence intervals or bootstrap intervals across tracks/segments.
+   - Perform statistical comparisons for condition/model pairs rather than presenting tables alone.
+
+9. Create result visualizations and tables.
+   - Add WER vs. model size plot for each noise condition.
+   - Add model x condition heatmaps and degradation curves relative to baseline.
+   - Plot runtime and memory use against accuracy.
+   - Include representative transcription examples and WER by vocals type.
+
+10. Write the analysis/report deliverables.
+   - State the hypothesis, experimental design, dataset split, exclusions, and conditions.
+   - Explain why a particular model performs best in each condition.
+   - Identify where larger models fail to improve and discuss tradeoffs.
+   - Include limitations, reproducibility instructions, and exact hardware used.
+
+Priority 1 - Fix and harden existing code
+-----------------------------------------
+11. Improve combine_wav_files.
+   - Clarify whether the output duration should follow the vocal duration or be padded/truncated explicitly.
+   - Add tests for one instrumental, multiple instrumentals, 0% and 100% levels, missing files, and mismatched lengths.
+   - Define 0% as exact silence rather than only approximately -120 dB.
+   - Verify loudness reduction uses amplitude ratios consistently across every source.
+   - Add tests for invalid level iterables and ensure export format/sample properties are correct.
+
+12. Strengthen clip.
+   - Add tests for missing files, negative bounds, reversed bounds, and clips outside the source duration.
+   - Consider file-overwrite behavior and collision-safe output names.
+   - Preserve or explicitly define mono/stereo and sample-rate behavior.
+
+13. Strengthen word_error_rate.
+   - Add unit tests for tie-breaking, empty strings, Unicode/punctuation, multiple insertions/deletions, and large inputs.
+   - Document and test normalization expectations so evaluate.py and main.py use the same reference convention.
+   - Consider a corpus-level utility that accepts raw counts instead of recomputing totals.
+
+14. Improve lyrics parsing and evaluation.
+   - Test load_segments across real train, val, and test data once assets are installed.
+   - Add checks that expected track counts match 96 English training/validation tracks and 45 test tracks.
+   - Validate timestamps, overlap, and snippet-name uniqueness.
+   - Decide and test whether d/no-singing and rejected lines belong in the final result.
+   - Prevent silent success when the dataset folder or prediction files are missing.
+
+15. Improve evaluate.py reporting.
+   - Add machine-readable JSON/CSV export in addition to terminal text.
+   - Warn or fail for duplicate snippet names, malformed prediction keys, and non-string prediction values.
+   - Report missing-prediction and unknown-prediction counts consistently.
+   - Validate predictions for the exact selected partition/types instead of only ignoring unknowns.
+
+Priority 1 - Repository and test infrastructure
+-----------------------------------------------
+16. Replace the demo-only README.
+   - Document setup, dependencies, dataset acquisition, preprocessing, transcription, evaluation, and report generation.
+   - Add expected file layout and exact example commands.
+   - Document CPU/Apple Silicon requirements and MLX vs. other Whisper backends.
+
+17. Add dependency management.
+   - Add requirements or pyproject configuration with pinned/direct runtime and test dependencies.
+   - Add separate setup instructions for ffmpeg, pydub, mlx-whisper, MUSDB18, and evaluation dependencies.
+   - Remove reliance on the committed .venv directory.
+
+18. Add a complete test suite for new code.
+   - Add synthetic audio tests that do not require MUSDB18 for mix and clip behavior.
+   - Add end-to-end tests with temporary lyrics and fake predictions.
+   - Add data fixture tests with a few synthetic .txt files.
+   - Make the test suite pass without the external dataset unless explicitly testing optional real-dataset integration.
+
+Priority 2 - Optional robustness extensions
+-------------------------------------------
+19. Add repeated experiment runs and uncertainty analysis.
+20. Test additional noise types, such as white noise, room noise, and music stem mixes, if the project scope expands beyond three SNR bands.
+21. Compare preprocessing strategies such as no enhancement, source separation, and denoising.
+22. Add model ablations for beam size, best_of, temperature, task, language, and timestamp options.
+
+
