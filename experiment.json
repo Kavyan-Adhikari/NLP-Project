@@ -11,19 +11,19 @@
     },
     {
       "id": "whisper-base",
-      "repository": "mlx-community/whisper-base",
+      "repository": "mlx-community/whisper-base-mlx",
       "parameters": "74M",
       "quantization": "none"
     },
     {
       "id": "whisper-small",
-      "repository": "mlx-community/whisper-small",
+      "repository": "mlx-community/whisper-small-mlx",
       "parameters": "244M",
       "quantization": "none"
     },
     {
       "id": "whisper-medium",
-      "repository": "mlx-community/whisper-medium",
+      "repository": "mlx-community/whisper-medium-mlx",
       "parameters": "769M",
       "quantization": "none"
     },

@@ -389,7 +389,12 @@ def main() -> None:
     parser.add_argument("--results-root", default="results")
     parser.add_argument("--model", dest="models", nargs="+")
     parser.add_argument("--condition", dest="conditions", nargs="+")
-    parser.add_argument("--partition", dest="partitions", nargs="+", default=["test"])
+    parser.add_argument(
+        "--partition",
+        dest="partitions",
+        nargs="+",
+        default=["train", "val", "test"],
+    )
     parser.add_argument("--limit", type=int)
     parser.add_argument("--force", action="store_true")
     parser.add_argument(

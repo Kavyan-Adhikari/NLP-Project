@@ -30,15 +30,19 @@ the datasets. Arrange them as:
 ```text
 MUSDB18_Lyrics/train_lyrics/*.txt
 MUSDB18_Lyrics/test_lyrics/*.txt
-MUSDB18/<track>/vocals.wav
-MUSDB18/<track>/drums.wav
-MUSDB18/<track>/bass.wav
-MUSDB18/<track>/other.wav
+MUSDB18/train/<track>/vocals.wav
+MUSDB18/train/<track>/drums.wav
+MUSDB18/train/<track>/bass.wav
+MUSDB18/train/<track>/other.wav
+MUSDB18/test/<track>/vocals.wav
+MUSDB18/test/<track>/drums.wav
+MUSDB18/test/<track>/bass.wav
+MUSDB18/test/<track>/other.wav
 ```
 
-Track directory names must exactly match the lyric file stems. The loader
-assigns the documented validation tracks from `train_lyrics` to `val`; all
-other training files are `train`, and `test_lyrics` is `test`.
+Track directory names must exactly match the lyric file stems. Lyrics from
+`train_lyrics` resolve under `MUSDB18/train`; designated validation tracks
+remain labeled `val`. Lyrics from `test_lyrics` resolve under `MUSDB18/test`.
 
 ## Preparing clips
 
@@ -49,7 +53,9 @@ then run:
 python prepare_experiment.py --dataset-root . --output-root prepared
 ```
 
-Use `--partition test --limit 10` for a small pilot. The command creates
+Preparation defaults to all partitions (`train`, `val`, and `test`), covering
+all lyric-matched songs in both audio folders. Use `--limit 10` for a small
+pilot. The command creates
 `prepared/<partition>/<condition>/<snippet_name>.wav` and a
 `prepared/segments.jsonl` manifest containing requested and measured SNR
 values. Missing stems or lyric directories fail explicitly rather than
@@ -64,10 +70,14 @@ python transcribe_experiment.py \
   --prepared-root prepared \
   --results-root results \
   --model whisper-tiny \
-  --condition clean quiet \
+  --condition clean quiet medium loud \
   --partition test \
   --limit 3
 ```
+
+For the full run, omit `--model` to use every configured model, select the four
+mix conditions with `--condition clean quiet medium loud`, and omit
+`--partition` to run train, validation, and test.
 
 The runner uses the decoding settings in `experiment.json`, saves raw
 Whisper responses, and writes evaluator-compatible files under

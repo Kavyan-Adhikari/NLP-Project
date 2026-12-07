@@ -4,7 +4,7 @@ Expected dataset layout::
 
     dataset_root/
       MUSDB18_Lyrics/{train_lyrics,test_lyrics}/*.txt
-      MUSDB18/<track>/{vocals,drums,bass,other}.wav
+      MUSDB18/{train,test}/<track>/{vocals,drums,bass,other}.wav
 
 The script measures SNR per segment using the vocal stem RMS. Instrumental
 stems are summed and scaled to the target SNR, rather than assigning arbitrary
@@ -109,7 +109,8 @@ def prepare_segments(
 
     with manifest_path.open("w", encoding="utf-8") as manifest:
         for segment in segments:
-            track_root = stems_root / segment.track
+            audio_partition = "test" if segment.partition == "test" else "train"
+            track_root = stems_root / audio_partition / segment.track
             stems = {
                 stem: _format_audio(
                     _segment(
