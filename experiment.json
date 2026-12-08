@@ -76,6 +76,24 @@
       "id": "loud",
       "description": "Instrumental mixture at the same RMS level as the vocal stem.",
       "target_snr_db": 0.0
+    },
+    {
+      "id": "quiet_sep",
+      "description": "Vocals separated by Demucs (htdemucs) from the quiet mixture.",
+      "target_snr_db": 20.0,
+      "separated_from": "quiet"
+    },
+    {
+      "id": "medium_sep",
+      "description": "Vocals separated by Demucs (htdemucs) from the medium mixture.",
+      "target_snr_db": 10.0,
+      "separated_from": "medium"
+    },
+    {
+      "id": "loud_sep",
+      "description": "Vocals separated by Demucs (htdemucs) from the loud mixture.",
+      "target_snr_db": 0.0,
+      "separated_from": "loud"
     }
   ],
   "dataset": {

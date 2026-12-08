@@ -1,3 +1,6 @@
+# test_prepare_experiment.py
+# Testing the command-line defaults and stem loading of prepare_experiment.py and transcribe_experiment.py with small synthetic audio.
+
 import sys
 import tempfile
 import unittest
@@ -11,6 +14,10 @@ import transcribe_experiment
 
 
 class TestPrepareExperimentCli(unittest.TestCase):
+    """
+    Tests that clip preparation defaults to every partition and reads stems from MUSDB18/<split>/<track>/.
+    """
+
     def test_defaults_to_all_partitions(self):
         with (
             patch.object(sys, "argv", ["prepare_experiment.py"]),
@@ -89,6 +96,10 @@ class TestPrepareExperimentCli(unittest.TestCase):
 
 
 class TestTranscribeExperimentCli(unittest.TestCase):
+    """
+    Tests that transcription defaults to every partition.
+    """
+
     def test_defaults_to_all_partitions(self):
         with (
             patch.object(sys, "argv", ["transcribe_experiment.py"]),

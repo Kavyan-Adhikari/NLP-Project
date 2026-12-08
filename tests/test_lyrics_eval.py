@@ -1,3 +1,6 @@
+# test_lyrics_eval.py
+# Testing lyrics parsing, text normalization, WER scoring and the direct-media pilot, with some tests reading the real MUSDB18_Lyrics files (run from the project root with: python -m unittest discover -s tests).
+
 import json
 import subprocess
 import sys
@@ -5,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+# Making the project's modules importable when the tests are run from the tests folder.
 PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -21,6 +25,10 @@ from pydub import generators  # noqa: E402
 
 
 class TestParsing(unittest.TestCase):
+    """
+    Tests that lyrics lines (normal, rejected and no-singing) parse into the right segments and snippet names.
+    """
+
     def write_lyrics(self, text: str) -> Path:
         directory = Path(tempfile.mkdtemp())
         path = directory / "Some Artist - Some Song.txt"
@@ -67,11 +75,15 @@ class TestParsing(unittest.TestCase):
 
 
 class TestRealDataset(unittest.TestCase):
+    """
+    Tests the real MUSDB18_Lyrics files: partition sizes and which lines load by default.
+    """
+
     def test_split_sizes(self):
         segments = load_segments(vocals_types=("a", "b", "c", "d"), include_rejected=True)
         tracks = {p: {s.track for s in segments if s.partition == p} for p in ("train", "val", "test")}
 
-        # README: 96 English training tracks and 45 English test tracks
+        # Expecting the README's counts: 96 English training tracks and 45 English test tracks.
         self.assertEqual(len(tracks["train"]) + len(tracks["val"]), 96)
         self.assertEqual(len(tracks["test"]), 45)
         self.assertEqual(tracks["val"], VALIDATION_TRACKS)
@@ -84,6 +96,10 @@ class TestRealDataset(unittest.TestCase):
 
 
 class TestNormalize(unittest.TestCase):
+    """
+    Tests that normalization turns Whisper-style text into the reference style.
+    """
+
     def test_matches_reference_style(self):
         self.assertEqual(normalize("I'm here, OKAY?"), ["i'm", "here", "okay"])
         self.assertEqual(normalize("“Don’t” stop—now"), ["don't", "stop", "now"])
@@ -92,6 +108,10 @@ class TestNormalize(unittest.TestCase):
 
 
 class TestWordErrors(unittest.TestCase):
+    """
+    Tests substitution, deletion and insertion counts, including empty texts and WER above 100%.
+    """
+
     def test_perfect_match_after_normalizing(self):
         counts = word_errors("i don't know", "I don't know.")
         self.assertEqual(counts, ErrorCounts(0, 0, 0, 3))
@@ -114,6 +134,10 @@ class TestWordErrors(unittest.TestCase):
 
 
 class TestEvaluate(unittest.TestCase):
+    """
+    Tests corpus totals, scoring of missing predictions, and that the evaluate.py command runs.
+    """
+
     def test_per_type_totals_and_missing_predictions(self):
         segments = load_segments(partitions=("test",))[:20]
         predictions = {s.snippet_name: s.text for s in segments[:10]}  # half perfect, half missing
@@ -144,6 +168,10 @@ class TestEvaluate(unittest.TestCase):
 
 
 class TestMediaPilot(unittest.TestCase):
+    """
+    Tests the direct-media pilot: plain and timestamped lyrics, and scoring type d (no singing) separately.
+    """
+
     def test_plain_lyrics_create_full_media_clip(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
