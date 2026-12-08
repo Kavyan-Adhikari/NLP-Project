@@ -1,13 +1,14 @@
 # analyze.py
-# Scoring every model x condition run at once and writing results/summary/: summary.csv, examples.md and figures/*.png.
+# Scores every model x condition run and writes tables, examples and figures under results/summary/.
 # Partitions are pooled by default (no model is trained here), and runs missing segments are flagged and kept out of the figures.
 import argparse
 import csv
 import json
 import random
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+from statistics import quantiles
 
 from evaluate import ErrorCounts, is_runaway, normalize, word_errors
 from musdb_lyrics import LyricsSegment, load_segments
@@ -20,6 +21,7 @@ ERROR_COLORS = {"substitutions": "#257de0", "deletions": "#f47230", "insertions"
 TEXT = "#191919"
 TEXT_SECONDARY = "#666666"
 GRID = "#e5e5e5"
+BOOTSTRAP_RESAMPLES = 2000
 
 
 # Starting the loading and scoring of runs part of the program.
@@ -42,6 +44,7 @@ class Cell:
     runaways: list[tuple[LyricsSegment, str, int]] = field(default_factory=list)
     kept: ErrorCounts = field(default_factory=ErrorCounts)
     matched: int = 0
+    segment_scores: dict[str, tuple[ErrorCounts, bool]] = field(default_factory=dict)
 
     @property
     def scored(self) -> int:
@@ -163,13 +166,117 @@ def score(cell: Cell, segments: list[LyricsSegment]) -> None:
             cell.segment_wers.append(counts.wer)
         # Setting runaway segments aside so "WER without runaways" can be computed from the rest.
         hypothesis_words = len(normalize(hypothesis))
-        if is_runaway(counts.reference_words, hypothesis_words):
+        runaway = is_runaway(counts.reference_words, hypothesis_words)
+        cell.segment_scores[segment.snippet_name] = (counts, runaway)
+        if runaway:
             cell.runaways.append((segment, hypothesis, hypothesis_words))
         else:
             cell.kept += counts
 
 
+@dataclass
+class TrackBenefit:
+    error_difference: int = 0
+    reference_words: int = 0
+    segments: int = 0
+
+    def add(self, mixture: ErrorCounts, separated: ErrorCounts) -> None:
+        self.error_difference += mixture.errors - separated.errors
+        self.reference_words += mixture.reference_words
+        self.segments += 1
+
+
+@dataclass(frozen=True)
+class SeparationBenefit:
+    model: str
+    mixture_condition: str
+    separated_condition: str
+    target_snr_db: float | None
+    cohort: str
+    tracks: int
+    segments: int
+    reference_words: int
+    wer_benefit: float | None
+    ci_95_low: float | None
+    ci_95_high: float | None
+
+
+def bootstrap_interval(
+    tracks: list[TrackBenefit], rng: random.Random
+) -> tuple[float | None, float | None]:
+    """Resample whole paired tracks, computing a corpus WER difference in each draw."""
+    if sum(track.reference_words > 0 for track in tracks) < 2:
+        return None, None
+
+    draws = []
+    for _ in range(BOOTSTRAP_RESAMPLES):
+        sample = rng.choices(tracks, k=len(tracks))
+        reference_words = sum(track.reference_words for track in sample)
+        if reference_words:
+            draws.append(sum(track.error_difference for track in sample) / reference_words)
+    if len(draws) < 2:
+        return None, None
+
+    percentiles = quantiles(draws, n=40, method="inclusive")
+    return percentiles[0], percentiles[-1]
+
+
+def separation_benefits(
+    cells: list[Cell], segments: list[LyricsSegment], conditions: list[dict], seed: int
+) -> list[SeparationBenefit]:
+    """Compare complete runs on identical segments, with and without paired runaways."""
+    complete = {(cell.model, cell.condition): cell for cell in cells if cell.complete}
+    mixtures = {condition["id"]: condition["separated_from"]
+                for condition in conditions if condition.get("separated_from")}
+    rng = random.Random(seed)
+    results = []
+    for separated in complete.values():
+        mixture_condition = mixtures.get(separated.condition)
+        if mixture_condition is None:
+            continue
+        mixture = complete.get((separated.model, mixture_condition))
+        if mixture is None:
+            continue
+
+        all_tracks = defaultdict(TrackBenefit)
+        non_runaway_tracks = defaultdict(TrackBenefit)
+        for segment in segments:
+            mixture_counts, mixture_runaway = mixture.segment_scores[segment.snippet_name]
+            separated_counts, separated_runaway = separated.segment_scores[segment.snippet_name]
+            track_key = (segment.partition, segment.track)
+            all_tracks[track_key].add(mixture_counts, separated_counts)
+            if not (mixture_runaway or separated_runaway):
+                non_runaway_tracks[track_key].add(mixture_counts, separated_counts)
+
+        for cohort, track_groups in (("all", all_tracks), ("paired_non_runaway", non_runaway_tracks)):
+            tracks = list(track_groups.values())
+            words = sum(track.reference_words for track in tracks)
+            benefit = sum(track.error_difference for track in tracks) / words if words else None
+            lower, upper = bootstrap_interval(tracks, rng)
+            results.append(SeparationBenefit(
+                model=separated.model,
+                mixture_condition=mixture_condition,
+                separated_condition=separated.condition,
+                target_snr_db=separated.target_snr_db,
+                cohort=cohort,
+                tracks=len(tracks),
+                segments=sum(track.segments for track in tracks),
+                reference_words=words,
+                wer_benefit=benefit,
+                ci_95_low=lower,
+                ci_95_high=upper,
+            ))
+    return results
+
+
 # Starting the table outputs part of the program.
+def write_separation_csv(benefits: list[SeparationBenefit], path: Path) -> None:
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=[column.name for column in fields(SeparationBenefit)])
+        writer.writeheader()
+        writer.writerows(asdict(benefit) for benefit in benefits)
+
+
 def write_csv(cells: list[Cell], path: Path) -> None:
     """
     Writes summary.csv with one row per model x condition.
@@ -306,7 +413,8 @@ def _label_end(ax, x, y, text) -> None:
     )
 
 
-def make_figures(cells: list[Cell], models: list[dict], conditions: list[dict], out: Path, scope: str) -> list[Path]:
+def make_figures(cells: list[Cell], models: list[dict], conditions: list[dict], out: Path,
+                 scope: str, benefits: list[SeparationBenefit]) -> list[Path]:
     """
     Draws every figure from the complete runs; incomplete runs never appear in figures.
 
@@ -315,6 +423,7 @@ def make_figures(cells: list[Cell], models: list[dict], conditions: list[dict], 
     :param conditions: conditions from experiment.json
     :param out: folder the figures are saved in
     :param scope: partitions and segment count, shown in the titles
+    :param benefits: paired WER differences and bootstrap intervals
     :return: paths of the figures written
     """
     # Importing matplotlib here and using the non-interactive backend, so the script runs without a display and --no-figures skips it entirely.
@@ -501,28 +610,37 @@ def make_figures(cells: list[Cell], models: list[dict], conditions: list[dict], 
 
     # Figure 6 (Claims 1 and 2): separation benefit, WER(mixture) - WER(separated), at each background level.
     # Above 0 means separation helped.
-    # The right panel leaves out runaways to check the effect isn't just separation changing how often Whisper loops.
-    if separated_conditions:
+    # The right panel excludes any segment that ran away in either condition.
+    if benefits:
         fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
         levels = [k for k in separated_conditions if k["separated_from"] in base_x]
         level_x = range(len(levels))
-        for ax, (title, metric) in zip(axes, (("Corpus WER", lambda c: c.totals.wer),
-                                              ("WER without runaway segments", lambda c: c.kept.wer))):
+        benefit_grid = {(b.model, b.separated_condition, b.cohort): b for b in benefits}
+        for ax, (title, cohort) in zip(axes, (("Corpus WER", "all"),
+                                              ("WER on paired non-runaway segments", "paired_non_runaway"))):
             ax.axhline(0, color=TEXT_SECONDARY, linewidth=1)
             for m in present_models:
-                pts = [(x, metric(grid[(m["id"], k["separated_from"])]) - metric(grid[(m["id"], k["id"])]))
-                       for x, k in zip(level_x, levels)
-                       if (m["id"], k["id"]) in grid and (m["id"], k["separated_from"]) in grid]
+                pts = []
+                style = _model_style(model_index[m["id"]])
+                for x, k in zip(level_x, levels):
+                    benefit = benefit_grid.get((m["id"], k["id"], cohort))
+                    if benefit is None or benefit.wer_benefit is None:
+                        continue
+                    pts.append((x, benefit.wer_benefit))
+                    if benefit.ci_95_low is not None:
+                        ax.vlines(x, benefit.ci_95_low, benefit.ci_95_high,
+                                  color=style["color"], linewidth=1, alpha=0.7)
                 if pts:
                     px, py = zip(*pts)
-                    ax.plot(px, py, label=model_name(m), **_model_style(model_index[m["id"]]))
+                    ax.plot(px, py, label=model_name(m), **style)
                     _label_end(ax, px[-1], py[-1], m["id"].removeprefix("whisper-"))
             ax.set_xticks(list(level_x), [condition_label(next(b for b in base_conditions if b["id"] == k["separated_from"])) for k in levels])
             ax.set_xlim(-0.3, len(levels) - 0.4)
             ax.set_title(title, loc="left", fontsize=11, color=TEXT)
             _style(ax, "WER(mixture) - WER(separated)" if ax is axes[0] else None)
         axes[0].legend(frameon=False, fontsize=8.5, loc="upper left")
-        fig.suptitle(f"Separation benefit; above 0 = separation helped ({scope})", x=0.01, ha="left", fontsize=12, color=TEXT)
+        fig.suptitle(f"Separation benefit with 95% track bootstrap intervals ({scope})",
+                     x=0.01, ha="left", fontsize=12, color=TEXT)
         fig.tight_layout()
         written.append(out / "separation_benefit.png")
         fig.savefig(written[-1], dpi=200)
@@ -669,11 +787,13 @@ def main() -> None:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    benefits = separation_benefits(cells, segments, conditions, args.seed)
     write_csv(cells, out / "summary.csv")
+    write_separation_csv(benefits, out / "separation_benefit.csv")
     write_examples(cells, segments, models, conditions, out / "examples.md", args.examples, args.seed)
     print_table(cells, conditions)
-    written = [] if args.no_figures else make_figures(cells, models, conditions, out / "figures", scope)
-    print(f"\nWrote {out / 'summary.csv'}, {out / 'examples.md'}" +
+    written = [] if args.no_figures else make_figures(cells, models, conditions, out / "figures", scope, benefits)
+    print(f"\nWrote {out / 'summary.csv'}, {out / 'separation_benefit.csv'}, {out / 'examples.md'}" +
           "".join(f"\n      {p}" for p in written))
 
 
