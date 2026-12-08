@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "experiment_id": "musdb18-lyrics-whisper-v1",
+  "description": "Evaluate English Whisper transcription robustness as instrumental interference increases.",
+  "models": [
+    {
+      "id": "whisper-tiny",
+      "repository": "mlx-community/whisper-tiny",
+      "parameters": "39M",
+      "quantization": "none"
+    },
+    {
+      "id": "whisper-base",
+      "repository": "mlx-community/whisper-base-mlx",
+      "parameters": "74M",
+      "quantization": "none"
+    },
+    {
+      "id": "whisper-small",
+      "repository": "mlx-community/whisper-small-mlx",
+      "parameters": "244M",
+      "quantization": "none"
+    },
+    {
+      "id": "whisper-medium",
+      "repository": "mlx-community/whisper-medium-mlx",
+      "parameters": "769M",
+      "quantization": "none"
+    },
+    {
+      "id": "whisper-large-v3-turbo",
+      "repository": "mlx-community/whisper-large-v3-turbo",
+      "parameters": "809M",
+      "quantization": "none"
+    }
+  ],
+  "decoding": {
+    "backend": "mlx-whisper",
+    "language": "en",
+    "task": "transcribe",
+    "temperature": 0.0,
+    "best_of": 1,
+    "beam_size": 1,
+    "condition_on_previous_text": false,
+    "word_timestamps": true
+  },
+  "audio": {
+    "sample_rate_hz": 16000,
+    "channels": 1,
+    "sample_width_bytes": 2,
+    "snr_reference": "vocal-stem RMS over each segment",
+    "stem_names": ["vocals", "drums", "bass", "other"]
+  },
+  "conditions": [
+    {
+      "id": "original",
+      "description": "Original decoded audio stream from a direct MP4/WAV pilot; no stem mixing.",
+      "target_snr_db": null
+    },
+    {
+      "id": "clean",
+      "description": "Vocal stem only; no instrumental interference.",
+      "target_snr_db": null
+    },
+    {
+      "id": "quiet",
+      "description": "Instrumental mixture at 20 dB below the vocal stem.",
+      "target_snr_db": 20.0
+    },
+    {
+      "id": "medium",
+      "description": "Instrumental mixture at 10 dB below the vocal stem.",
+      "target_snr_db": 10.0
+    },
+    {
+      "id": "loud",
+      "description": "Instrumental mixture at the same RMS level as the vocal stem.",
+      "target_snr_db": 0.0
+    },
+    {
+      "id": "quiet_sep",
+      "description": "Vocals separated by Demucs (htdemucs) from the quiet mixture.",
+      "target_snr_db": 20.0,
+      "separated_from": "quiet"
+    },
+    {
+      "id": "medium_sep",
+      "description": "Vocals separated by Demucs (htdemucs) from the medium mixture.",
+      "target_snr_db": 10.0,
+      "separated_from": "medium"
+    },
+    {
+      "id": "loud_sep",
+      "description": "Vocals separated by Demucs (htdemucs) from the loud mixture.",
+      "target_snr_db": 0.0,
+      "separated_from": "loud"
+    }
+  ],
+  "dataset": {
+    "lyrics_root": "MUSDB18_Lyrics",
+    "stems_root": "MUSDB18",
+    "lyrics_directories": ["train_lyrics", "test_lyrics"],
+    "expected_tracks": {
+      "train_and_validation": 96,
+      "test": 45
+    },
+    "required_stems": ["vocals.wav", "drums.wav", "bass.wav", "other.wav"],
+    "license": "MUSDB18 is distributed under its own license; obtain it from the official source and do not redistribute it.",
+    "lyrics_source": "MUSDB18_Lyrics release accompanying the MUSDB18 lyrics data"
+  },
+  "preparation": {
+    "include_partitions": ["train", "val", "test"],
+    "include_vocals_types": ["a", "b", "c"],
+    "include_rejected": false,
+    "output_layout": "<output>/<partition>/<condition>/<snippet_name>.wav",
+    "metadata_file": "<output>/segments.jsonl"
+  }
+}

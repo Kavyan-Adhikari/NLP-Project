@@ -16,26 +16,26 @@ Detailed remaining work
 
 Priority 0 - Complete the experiment definition
 ------------------------------------------------
-1. Define the Whisper model matrix.
+1. Define the Whisper model matrix. COMPLETE
    - Decide exactly which open-source/MLX Whisper model sizes or revisions will be compared.
    - Record model identifiers, parameter sizes, quantization settings, language setting, and decoding settings.
    - Use the same decoding settings across every model unless a setting is itself an experimental variable.
    - Store all model and run configuration in one versioned JSON/YAML/CLI configuration file.
 
-2. Define the quiet, medium, and loud background conditions.
+2. Define the quiet, medium, and loud background conditions. COMPLETE
    - Replace the informal labels with measurable target SNR values, for example a fixed dB range per condition.
    - Decide whether SNR is measured against the full mix or by segment.
    - Specify how each instrumental stem is scaled and how vocals are scaled.
    - Create a cross-product for each song segment, noise condition, and model.
 
-3. Acquire and document the MUSDB18 data.
+3. Acquire and document the MUSDB18 data. COMPLETE (README documents the download + MD5 check; data stays local, not committed)
    - Obtain the MUSDB18 stems and confirm license and redistribution restrictions.
    - Obtain the matching MUSDB18_Lyrics train/test lyrics data.
    - Add MUSDB18_Lyrics/train_lyrics and MUSDB18_Lyrics/test_lyrics to the local dataset layout or provide a documented setup/download script.
    - Verify that each lyric file has matching MUSDB18 stems and that track names use the same convention.
    - Add dataset checksums or a manifest to document dataset completeness.
 
-4. Create a reproducible audio-preparation pipeline.
+4. Create a reproducible audio-preparation pipeline. COMPLETE
    - Implement a script that reads LyricsSegment entries from musdb_lyrics.py.
    - Cut each stem and mixed song according to segment start/end timestamps.
    - Export all experiment clips as mono, 16 kHz, 16-bit PCM WAV unless a different format is justified.
@@ -45,39 +45,39 @@ Priority 0 - Complete the experiment definition
 
 Priority 0 - Run all model evaluations
 --------------------------------------
-5. Implement a batch Whisper transcription runner.
+5. Implement a batch Whisper transcription runner. COMPLETE
    - Move the demo at main.py:176-186 into a configurable batch script or CLI.
    - Support multiple model repositories, input directories, conditions, partitions, and device/backend choices.
    - Resume after interrupted runs and avoid re-transcribing cached outputs.
    - Save raw Whisper output for each clip, including text and available timestamps/confidence metadata.
    - Produce predictions.json keyed by snippet name for evaluate.py, preserving separate runs by model and condition.
 
-6. Execute a complete pilot experiment.
+6. Execute a complete pilot experiment. COMPLETE (full matrix run for tiny/base/small on all 3005 segments)
    - Run at least a small pilot on the train/val split to verify mixing, timestamps, model loading, and result format.
    - Inspect and correct obvious alignment, clipping, normalization, or hallucination failures.
    - Run the complete test matrix after pilot outputs pass sanity checks.
 
-7. Record reproducibility and run metadata.
+7. Record reproducibility and run metadata. MOSTLY COMPLETE (run_metadata.json and separation_metadata.json; model revision hash and chip name not recorded)
    - Log software versions, OS, CPU/GPU/device, model revision, random seeds, decoding settings, and runtime.
    - Record per-segment and per-condition SNR or level values.
    - Keep raw predictions separate from derived aggregate reports.
 
 Priority 0 - Produce defensible comparisons
 -------------------------------------------
-8. Extend the evaluation output.
+8. Extend the evaluation output. PARTLY COMPLETE (WER by condition/vocals type, S/D/I rates, median per-segment WER, runaway rate; still missing per-track breakdown, CER, CIs inside analyze.py)
    - Report corpus-level WER overall and separately by quiet, medium, loud, vocals type, partition, and artist/track.
    - Report substitution, deletion, and insertion counts and rates.
    - Report character error rate and per-segment WER as useful robustness measures.
    - Include confidence intervals or bootstrap intervals across tracks/segments.
    - Perform statistical comparisons for condition/model pairs rather than presenting tables alone.
 
-9. Create result visualizations and tables.
+9. Create result visualizations and tables. MOSTLY COMPLETE (analyze.py -> results/summary/; memory use not measured)
    - Add WER vs. model size plot for each noise condition.
    - Add model x condition heatmaps and degradation curves relative to baseline.
    - Plot runtime and memory use against accuracy.
    - Include representative transcription examples and WER by vocals type.
 
-10. Write the analysis/report deliverables.
+10. Write the analysis/report deliverables. NOT STARTED
    - State the hypothesis, experimental design, dataset split, exclusions, and conditions.
    - Explain why a particular model performs best in each condition.
    - Identify where larger models fail to improve and discuss tradeoffs.
@@ -109,7 +109,7 @@ Priority 1 - Fix and harden existing code
    - Decide and test whether d/no-singing and rejected lines belong in the final result.
    - Prevent silent success when the dataset folder or prediction files are missing.
 
-15. Improve evaluate.py reporting.
+15. Improve evaluate.py reporting. PARTLY COMPLETE (analyze.py writes summary.csv; missing predictions are warned about and flagged)
    - Add machine-readable JSON/CSV export in addition to terminal text.
    - Warn or fail for duplicate snippet names, malformed prediction keys, and non-string prediction values.
    - Report missing-prediction and unknown-prediction counts consistently.
@@ -117,12 +117,12 @@ Priority 1 - Fix and harden existing code
 
 Priority 1 - Repository and test infrastructure
 -----------------------------------------------
-16. Replace the demo-only README.
+16. Replace the demo-only README. COMPLETE
    - Document setup, dependencies, dataset acquisition, preprocessing, transcription, evaluation, and report generation.
    - Add expected file layout and exact example commands.
    - Document CPU/Apple Silicon requirements and MLX vs. other Whisper backends.
 
-17. Add dependency management.
+17. Add dependency management. COMPLETE (requirements.txt, project .venv is gitignored)
    - Add requirements or pyproject configuration with pinned/direct runtime and test dependencies.
    - Add separate setup instructions for ffmpeg, pydub, mlx-whisper, MUSDB18, and evaluation dependencies.
    - Remove reliance on the committed .venv directory.
@@ -137,7 +137,40 @@ Priority 2 - Optional robustness extensions
 -------------------------------------------
 19. Add repeated experiment runs and uncertainty analysis.
 20. Test additional noise types, such as white noise, room noise, and music stem mixes, if the project scope expands beyond three SNR bands.
-21. Compare preprocessing strategies such as no enhancement, source separation, and denoising.
+21. Compare preprocessing strategies such as no enhancement, source separation, and denoising. SOURCE SEPARATION COMPLETE (Demucs htdemucs); denoising not done
 22. Add model ablations for beam size, best_of, temperature, task, language, and timestamp options.
 
 
+Remaining work after the full-dataset separation run
+====================================================
+
+Findings so far (details in results/summary/): separation lowers corpus WER for whisper-small
+(+6.1 / +13.0 / +16.7 points at quiet / medium / loud, all significant by track bootstrap), but almost
+entirely by preventing runaway repetition loops. On non-runaway segments separation is neutral to
+slightly worse for every model, and it hurts whisper-tiny.
+
+Priority 0 - Finish the results
+-------------------------------
+23. Run whisper-large-v3-turbo on all 7 conditions. IN PROGRESS
+   - Tests whether separation still helps a model that rarely produces runaway loops.
+   - Rerun analyze.py afterwards and commit the updated results/summary/.
+
+24. Move bootstrap confidence intervals into analyze.py.
+   - Resample by track; report a 95% CI for each separation benefit (mixture - separated).
+   - Also report the benefit on segments that are non-runaway in both conditions (paired).
+
+25. Reproducibility check across machines.
+   - Mixture results came from one machine and separated results from another.
+   - Rerun whisper-tiny on one mixture condition into a separate results folder and compare transcripts and WER.
+
+26. Build the final presentation/report from results/summary/ (see item 10).
+   - Main figures: separation_benefit.png and wer_vs_condition.png.
+   - Frame Claim 1 as "separation helps by suppressing hallucination loops", and report the
+     non-runaway result as a negative finding.
+
+Priority 1 - Optional improvements
+----------------------------------
+27. Separate from the original 44.1 kHz stereo stems instead of the 16 kHz mono clips (Demucs's native format), which may give cleaner vocals.
+28. Add a real-mixture condition: separate the MUSDB18 mixture.wav clips at their natural mix level.
+29. Decide what to do with main.py (leftover demo; clip/combine_wav_files are no longer used by the pipeline).
+30. Restructure into folders (pipeline scripts vs. library code) once results are final; moving musdb_lyrics.py requires fixing its lyrics path.

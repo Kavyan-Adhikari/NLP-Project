@@ -5,3 +5,15 @@
 MUSDB18_Lyrics/*
 
 __pycache__/
+*.wav
+*.zip
+# Prepared clips: audio stays local, only the clip manifest is committed
+/prepared/*
+!/prepared/segments.jsonl
+
+# Results: raw transcripts stay local, only the summary tables and figures are committed
+/results/*
+!/results/summary/
+
+# Personal planning
+planning/

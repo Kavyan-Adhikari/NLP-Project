@@ -1,18 +1,17 @@
+# musdb_lyrics.py
+# Loading the MUSDB18_Lyrics annotations: every lyric line with its timestamps, vocals type and train/val/test partition.
+# Each line becomes a LyricsSegment, which the rest of the pipeline uses to cut clips and score transcriptions.
+
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
 LYRICS_ROOT = Path(__file__).parent / "MUSDB18_Lyrics"
 
-# Vocals types from MUSDB18_Lyrics/README.txt:
-#   a: one singer
-#   b: several singers, same phonemes at the same time
-#   c: several singers, different phonemes at the same time
-#   d: no singing (lyrics are "-")
+# Listing the vocals types from MUSDB18_Lyrics/README.txt: a = one singer, b = several singers singing the same words at the same time, c = several singers singing different words at the same time, d = no singing (lyrics are "-").
 VOCALS_TYPES = ("a", "b", "c", "d")
 
-# Same validation split as musdb_lyrics_cut_audio.py (the original MUSDB18 split,
-# with the two non-English tracks swapped for other tracks by the same artist)
+# Using the same validation split as musdb_lyrics_cut_audio.py: the original MUSDB18 split, with the two non-English tracks swapped for other tracks by the same artist.
 VALIDATION_TRACKS = {
     "Actions - One Minute Smile",
     "Clara Berry And Wooldog - Waltz For My Victims",
@@ -30,6 +29,7 @@ VALIDATION_TRACKS = {
     "Traffic Experiment - Sirens",
 }
 
+# Matching one lyrics line, e.g. "* 0:16 0:21 a take one big bite", where a leading "* " marks a line the dataset authors rejected.
 LINE_PATTERN = re.compile(
     r"^(?P<rejected>\* )?(?P<start>\d+:\d\d) (?P<end>\d+:\d\d) (?P<type>[abcd]) (?P<text>.*)$"
 )
@@ -37,31 +37,55 @@ LINE_PATTERN = re.compile(
 
 @dataclass(frozen=True)
 class LyricsSegment:
+    """
+    One lyric line from MUSDB18_Lyrics.
+    Start/end are whole seconds, index is the 0-based line number in the lyrics file, and rejected lines are ones the dataset authors recommend not using.
+    """
     track: str
     partition: str  # "train", "val" or "test"
-    index: int  # line number in the lyrics file (0-based)
-    start: int  # seconds
-    end: int  # seconds
+    index: int
+    start: int
+    end: int
     vocals_type: str
     text: str
-    rejected: bool  # marked with '*': authors recommend not using these
+    rejected: bool
 
     @property
     def snippet_name(self) -> str:
-        # matches the file names written by musdb_lyrics_cut_audio.py
+        """
+        Names the segment the same way musdb_lyrics_cut_audio.py names its cut audio files.
+
+        :return: "<track>_<line index>"
+        """
         return f"{self.track}_{self.index}"
 
     @property
     def duration(self) -> int:
+        """
+        :return: length of the segment in seconds
+        """
         return self.end - self.start
 
 
 def _to_seconds(timestamp: str) -> int:
+    """
+    Converts an "M:SS" timestamp into a number of seconds.
+
+    :param timestamp: time as "M:SS"
+    :return: the time in seconds
+    """
     minutes, seconds = timestamp.split(":")
     return int(minutes) * 60 + int(seconds)
 
 
 def parse_lyrics_file(path: str | Path, partition: str) -> list[LyricsSegment]:
+    """
+    Parses one lyrics file into LyricsSegments, skipping blank lines and failing loudly on any line that doesn't match the format.
+
+    :param path: path to the lyrics .txt file
+    :param partition: partition to label the segments with ("train", "val", "test" or "pilot")
+    :return: one LyricsSegment per non-blank line
+    """
     path = Path(path)
     segments = []
 
@@ -81,7 +105,7 @@ def parse_lyrics_file(path: str | Path, partition: str) -> list[LyricsSegment]:
                 start=_to_seconds(match["start"]),
                 end=_to_seconds(match["end"]),
                 vocals_type=match["type"],
-                # some lines have double spaces between words
+                # Collapsing repeated spaces, since some lines have double spaces between words.
                 text=" ".join(match["text"].split()),
                 rejected=match["rejected"] is not None,
             )
@@ -96,6 +120,16 @@ def load_segments(
     include_rejected: bool = False,
     root: str | Path = LYRICS_ROOT,
 ) -> list[LyricsSegment]:
+    """
+    Loads every lyric segment for the chosen partitions and vocals types, leaving out rejected lines unless asked for.
+    Files in test_lyrics are the test partition, and files in train_lyrics are train except the tracks listed in VALIDATION_TRACKS.
+
+    :param partitions: partitions to include
+    :param vocals_types: vocals types to include (a, b, c, d)
+    :param include_rejected: True to also include lines the dataset authors rejected
+    :param root: folder containing train_lyrics/ and test_lyrics/
+    :return: the matching segments
+    """
     root = Path(root)
 
     for vocals_type in vocals_types:
@@ -129,6 +163,7 @@ def load_segments(
     return segments
 
 
+# Printing a summary of the dataset: tracks, segments, vocals-type counts and rejected lines per partition.
 if __name__ == "__main__":
     from collections import Counter
 
