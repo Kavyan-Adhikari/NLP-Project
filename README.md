@@ -205,4 +205,10 @@ Timestamped lyrics use `M:SS M:SS <a/b/c/d> <text>`; plain-text lyrics are trans
 .venv/bin/python -m unittest discover -s tests
 ```
 
-Some tests read the real `MUSDB18_Lyrics` files, so the lyrics need to be in place.
+The default suite uses synthetic audio, lyrics, and predictions. It does not require
+MUSDB18 or Whisper model weights. To also check the real lyrics dataset after placing
+`MUSDB18_Lyrics/` in the project root, run:
+
+```bash
+RUN_MUSDB18_INTEGRATION=1 .venv/bin/python -m unittest discover -s tests
+```
