@@ -127,7 +127,7 @@ Priority 1 - Repository and test infrastructure
    - Add separate setup instructions for ffmpeg, pydub, mlx-whisper, MUSDB18, and evaluation dependencies.
    - Remove reliance on the committed .venv directory.
 
-18. Add a complete test suite for new code.
+18. Add a complete test suite for new code. COMPLETE
    - Add synthetic audio tests that do not require MUSDB18 for mix and clip behavior.
    - Add end-to-end tests with temporary lyrics and fake predictions.
    - Add data fixture tests with a few synthetic .txt files.

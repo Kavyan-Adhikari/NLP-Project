@@ -1,7 +1,8 @@
 # test_lyrics_eval.py
-# Testing lyrics parsing, text normalization, WER scoring and the direct-media pilot, with some tests reading the real MUSDB18_Lyrics files (run from the project root with: python -m unittest discover -s tests).
+# Testing lyrics parsing, WER scoring, and the direct-media pilot.
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -19,8 +20,12 @@ from evaluate import (  # noqa: E402
     normalize,
     word_errors,
 )
-from musdb_lyrics import VALIDATION_TRACKS, load_segments, parse_lyrics_file  # noqa: E402
-from transcribe_experiment import prepare_media_pilot  # noqa: E402
+from musdb_lyrics import (
+    VALIDATION_TRACKS,
+    load_segments,
+    parse_lyrics_file,
+)  # noqa: E402
+from transcribe_experiment import prepare_media_pilot, run_transcriptions  # noqa: E402
 from pydub import generators  # noqa: E402
 
 
@@ -30,8 +35,9 @@ class TestParsing(unittest.TestCase):
     """
 
     def write_lyrics(self, text: str) -> Path:
-        directory = Path(tempfile.mkdtemp())
-        path = directory / "Some Artist - Some Song.txt"
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name) / "Some Artist - Some Song.txt"
         path.write_text(text, encoding="utf-8")
         return path
 
@@ -65,23 +71,77 @@ class TestParsing(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_lyrics_file(path, "train")
 
+    def test_loads_synthetic_train_validation_and_test_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = root / "train_lyrics"
+            test = root / "test_lyrics"
+            train.mkdir()
+            test.mkdir()
+            (train / "Synthetic Train.txt").write_text(
+                "00:00 00:02 a train words\n"
+                "* 00:02 00:03 b rejected words\n"
+                "00:03 00:04 d -\n",
+                encoding="utf-8",
+            )
+            validation_track = sorted(VALIDATION_TRACKS)[0]
+            (train / f"{validation_track}.txt").write_text(
+                "00:00 00:01 b validation words\n", encoding="utf-8"
+            )
+            (test / "Synthetic Test.txt").write_text(
+                "00:00 00:01 c test words\n", encoding="utf-8"
+            )
+
+            segments = load_segments(root=root)
+            self.assertEqual(
+                {segment.partition: segment.text for segment in segments},
+                {
+                    "train": "train words",
+                    "val": "validation words",
+                    "test": "test words",
+                },
+            )
+            self.assertEqual(len(segments), 3)
+            all_train = load_segments(
+                partitions=("train",),
+                vocals_types=("a", "b", "d"),
+                include_rejected=True,
+                root=root,
+            )
+            self.assertEqual(
+                [
+                    (segment.index, segment.vocals_type, segment.rejected)
+                    for segment in all_train
+                ],
+                [(0, "a", False), (1, "b", True), (2, "d", False)],
+            )
+
+
+@unittest.skipUnless(
+    os.environ.get("RUN_MUSDB18_INTEGRATION") == "1",
+    "set RUN_MUSDB18_INTEGRATION=1 to test the local MUSDB18 lyrics dataset",
+)
+class TestRealDataset(unittest.TestCase):
     def test_tagged_example_has_vocals_types_and_overlaps(self):
-        path = PROJECT_ROOT / "MUSDB18_Lyrics" / "test_lyrics" / "Cristina Vane - So Easy.txt"
+        path = (
+            PROJECT_ROOT
+            / "MUSDB18_Lyrics"
+            / "test_lyrics"
+            / "Cristina Vane - So Easy.txt"
+        )
         segments = parse_lyrics_file(path, "test")
-        types = {segment.vocals_type for segment in segments}
-        self.assertEqual(types, {"a", "b", "d"})
+        self.assertEqual({segment.vocals_type for segment in segments}, {"a", "b", "d"})
         self.assertEqual(segments[0].start, 0)
         self.assertEqual(segments[-1].end, 249)
 
-
-class TestRealDataset(unittest.TestCase):
-    """
-    Tests the real MUSDB18_Lyrics files: partition sizes and which lines load by default.
-    """
-
     def test_split_sizes(self):
-        segments = load_segments(vocals_types=("a", "b", "c", "d"), include_rejected=True)
-        tracks = {p: {s.track for s in segments if s.partition == p} for p in ("train", "val", "test")}
+        segments = load_segments(
+            vocals_types=("a", "b", "c", "d"), include_rejected=True
+        )
+        tracks = {
+            p: {s.track for s in segments if s.partition == p}
+            for p in ("train", "val", "test")
+        }
 
         # Expecting the README's counts: 96 English training tracks and 45 English test tracks.
         self.assertEqual(len(tracks["train"]) + len(tracks["val"]), 96)
@@ -139,32 +199,18 @@ class TestEvaluate(unittest.TestCase):
     """
 
     def test_per_type_totals_and_missing_predictions(self):
-        segments = load_segments(partitions=("test",))[:20]
-        predictions = {s.snippet_name: s.text for s in segments[:10]}  # half perfect, half missing
+        with tempfile.TemporaryDirectory() as directory:
+            lyrics = Path(directory) / "Test Track.txt"
+            lyrics.write_text(
+                "00:00 00:01 a two words\n00:01 00:02 b three more words\n",
+                encoding="utf-8",
+            )
+            segments = parse_lyrics_file(lyrics, "test")
+            totals = evaluate(segments, {segments[0].snippet_name: "two words"})
 
-        totals = evaluate(segments, predictions)
-        total_words = sum(len(normalize(s.text)) for s in segments)
-        missing_words = sum(len(normalize(s.text)) for s in segments[10:])
-
-        self.assertEqual(totals["all"].reference_words, total_words)
-        self.assertEqual(totals["all"].deletions, missing_words)
-        self.assertEqual(totals["all"].substitutions + totals["all"].insertions, 0)
-        self.assertEqual(
-            sum(totals[t].reference_words for t in "abc" if t in totals), total_words
-        )
-
-    def test_cli_runs(self):
-        segments = load_segments(partitions=("test",))
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-            json.dump({s.snippet_name: s.text.upper() + "." for s in segments}, f)
-
-        result = subprocess.run(
-            [sys.executable, str(PROJECT_ROOT / "evaluate.py"), f.name],
-            capture_output=True, text=True, cwd=PROJECT_ROOT, check=True,
-        )
-        self.assertIn("all", result.stdout)
-        self.assertIn("0.00%", result.stdout)
-        self.assertNotIn("Warning", result.stdout)
+        self.assertEqual(totals["all"], ErrorCounts(0, 3, 0, 5))
+        self.assertEqual(totals["a"], ErrorCounts(0, 0, 0, 2))
+        self.assertEqual(totals["b"], ErrorCounts(0, 3, 0, 3))
 
 
 class TestMediaPilot(unittest.TestCase):
@@ -200,23 +246,82 @@ class TestMediaPilot(unittest.TestCase):
                 16000
             ).set_channels(1).set_sample_width(2).export(media, format="wav")
             lyrics.write_text(
-                "00:00 00:01 a hello\n"
-                "00:01 00:02 d -\n"
-                "* 00:02 00:03 c skip me\n",
+                "00:00 00:01 a hello\n" "00:01 00:02 d -\n" "* 00:02 00:03 c skip me\n",
                 encoding="utf-8",
             )
 
             count = prepare_media_pilot(media, lyrics, root / "prepared")
             rows = [
                 json.loads(line)
-                for line in (
-                    root / "prepared" / "segments.jsonl"
-                ).read_text().splitlines()
+                for line in (root / "prepared" / "segments.jsonl")
+                .read_text()
+                .splitlines()
             ]
             self.assertEqual(count, 2)
             self.assertEqual(rows[0]["reference_text"], "hello")
             self.assertEqual(rows[0]["vocals_type"], "a")
             self.assertEqual(rows[1]["vocals_type"], "d")
+
+    def test_preparation_transcription_and_scoring_end_to_end(self):
+        config = json.loads(
+            (PROJECT_ROOT / "experiment.json").read_text(encoding="utf-8")
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            media, lyrics = root / "song.wav", root / "song.txt"
+            prepared, results = root / "prepared", root / "results"
+            with generators.Sine(440).to_audio_segment(duration=2000).export(
+                media, format="wav"
+            ):
+                pass
+            lyrics.write_text(
+                "00:00 00:01 a turn it up\n00:01 00:02 b sing again\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(prepare_media_pilot(media, lyrics, prepared), 2)
+
+            fake_predictions = {"song_0": "Turn it UP!", "song_1": "sing"}
+
+            def transcribe(audio_path, repository, decoding):
+                path = Path(audio_path)
+                self.assertTrue(path.is_file())
+                return {"text": fake_predictions[path.stem]}
+
+            args = (
+                config,
+                prepared,
+                results,
+                ("whisper-tiny",),
+                ("original",),
+                ("pilot",),
+            )
+            self.assertEqual(run_transcriptions(*args, transcriber=transcribe), 2)
+            self.assertEqual(run_transcriptions(*args, transcriber=transcribe), 0)
+            predictions = (
+                results / "whisper-tiny" / "original" / "pilot" / "predictions.json"
+            )
+            self.assertEqual(
+                json.loads(predictions.read_text(encoding="utf-8")), fake_predictions
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(PROJECT_ROOT / "evaluate.py"),
+                    str(predictions),
+                    "--manifest",
+                    str(prepared / "segments.jsonl"),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            overall = next(
+                line for line in result.stdout.splitlines() if line.startswith("all ")
+            )
+            self.assertEqual(
+                overall.split(), ["all", "2", "5", "20.00%", "0", "1", "0"]
+            )
+            self.assertNotIn("Warning", result.stdout)
 
     def test_manifest_evaluation_excludes_d_from_wer(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -225,16 +330,20 @@ class TestMediaPilot(unittest.TestCase):
             manifest.write_text(
                 "\n".join(
                     (
-                        json.dumps({
-                            "snippet_name": "singing",
-                            "reference_text": "hello there",
-                            "vocals_type": "a",
-                        }),
-                        json.dumps({
-                            "snippet_name": "silent",
-                            "reference_text": "-",
-                            "vocals_type": "d",
-                        }),
+                        json.dumps(
+                            {
+                                "snippet_name": "singing",
+                                "reference_text": "hello there",
+                                "vocals_type": "a",
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "snippet_name": "silent",
+                                "reference_text": "-",
+                                "vocals_type": "d",
+                            }
+                        ),
                     )
                 ),
                 encoding="utf-8",
