@@ -400,17 +400,43 @@ def _model_style(model_index: int) -> dict:
 
 def _label_end(ax, x, y, text) -> None:
     """
-    Writes a series name just to the right of its last point, so lines can be read without the legend.
+    Queues a series name to be written just to the right of its last point, so lines can be read without the legend.
+    The labels are drawn by _place_end_labels once the chart's layout is final.
 
     :param ax: the chart
     :param x: x position of the last point
     :param y: y position of the last point
     :param text: the label
     """
-    ax.annotate(
-        text, (x, y), xytext=(6, 0), textcoords="offset points",
-        va="center", fontsize=8.5, color=TEXT,
-    )
+    ax._end_labels = getattr(ax, "_end_labels", []) + [(x, y, text)]
+
+
+def _place_end_labels(fig, min_gap_points: float = 11) -> None:
+    """
+    Draws the queued end labels, nudging them apart vertically so labels of lines that end close together don't overlap.
+
+    :param fig: the figure, after tight_layout
+    :param min_gap_points: smallest vertical distance between two labels, in points
+    """
+    to_points = 72 / fig.dpi
+    for ax in fig.axes:
+        items = getattr(ax, "_end_labels", [])
+        if not items:
+            continue
+
+        # Sorting the labels bottom to top in points and pushing each one up until it clears the one below.
+        points = sorted((ax.transData.transform((x, y))[1] * to_points, x, y, text) for x, y, text in items)
+        placed = []
+        for target, *_ in points:
+            placed.append(max(target, placed[-1] + min_gap_points) if placed else target)
+
+        # Shifting the whole group back down by the average push, so labels stay centered on their lines.
+        shift = sum(p - t[0] for p, t in zip(placed, points)) / len(points)
+        for p, (target, x, y, text) in zip(placed, points):
+            ax.annotate(
+                text, (x, y), xytext=(6, p - shift - target), textcoords="offset points",
+                va="center", fontsize=8.5, color=TEXT,
+            )
 
 
 def make_figures(cells: list[Cell], models: list[dict], conditions: list[dict], out: Path,
@@ -514,7 +540,8 @@ def make_figures(cells: list[Cell], models: list[dict], conditions: list[dict], 
     fig.legend(handles, labels, frameon=False, ncol=len(labels), loc="upper left",
                bbox_to_anchor=(0.005, 0.93), fontsize=8.5)
     fig.suptitle(f"WER by background level ({scope})", x=0.01, ha="left", fontsize=12, color=TEXT)
-    fig.tight_layout(rect=(0, 0, 1, 0.86))
+    fig.tight_layout(rect=(0, 0, 0.97, 0.9))
+    _place_end_labels(fig)
     written.append(out / "wer_vs_condition.png")
     fig.savefig(written[-1], dpi=200)
     plt.close(fig)
@@ -638,10 +665,13 @@ def make_figures(cells: list[Cell], models: list[dict], conditions: list[dict], 
             ax.set_xlim(-0.3, len(levels) - 0.4)
             ax.set_title(title, loc="left", fontsize=11, color=TEXT)
             _style(ax, "WER(mixture) - WER(separated)" if ax is axes[0] else None)
-        axes[0].legend(frameon=False, fontsize=8.5, loc="upper left")
+        handles, labels = axes[0].get_legend_handles_labels()
+        fig.legend(handles, labels, frameon=False, ncol=len(labels), loc="upper left",
+                   bbox_to_anchor=(0.005, 0.93), fontsize=8.5)
         fig.suptitle(f"Separation benefit with 95% track bootstrap intervals ({scope})",
                      x=0.01, ha="left", fontsize=12, color=TEXT)
-        fig.tight_layout()
+        fig.tight_layout(rect=(0, 0, 0.97, 0.9))
+        _place_end_labels(fig)
         written.append(out / "separation_benefit.png")
         fig.savefig(written[-1], dpi=200)
         plt.close(fig)

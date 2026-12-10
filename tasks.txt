@@ -148,10 +148,13 @@ Findings so far (details in results/summary/): separation lowers corpus WER for 
 (+6.1 / +13.0 / +16.7 points at quiet / medium / loud, all significant by track bootstrap), but almost
 entirely by preventing runaway repetition loops. On non-runaway segments separation is neutral to
 slightly worse for every model, and it hurts whisper-tiny.
+whisper-large-v3-turbo (the most accurate model, 18.0% WER on clean vocals without runaways) does not
+follow small: separation hurts it at quiet (-8.6 points, significant; it adds runaway loops), and its
++5.7 point gain at loud is not significant.
 
 Priority 0 - Finish the results
 -------------------------------
-23. Run whisper-large-v3-turbo on all 7 conditions. IN PROGRESS
+23. Run whisper-large-v3-turbo on all 7 conditions. COMPLETE
    - Tests whether separation still helps a model that rarely produces runaway loops.
    - Rerun analyze.py afterwards and commit the updated results/summary/.
 
